@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 420" fill="none">
+  <rect width="640" height="420" fill="#FBF2E8"/>
+  <rect x="60" y="250" width="520" height="120" rx="28" fill="#EED9BF"/>
+  <circle cx="200" cy="214" r="64" stroke="#C58B52" stroke-width="14" fill="#FFFDF9"/>
+  <circle cx="200" cy="214" r="14" fill="#C58B52"/>
+  <path d="M356 266c0-44 36-78 82-78s82 34 82 78v24H356v-24z" fill="#A67449"/>
+  <ellipse cx="438" cy="262" rx="34" ry="28" fill="#E7B382"/>
+  <circle cx="426" cy="256" r="4" fill="#2D2621"/>
+  <circle cx="450" cy="256" r="4" fill="#2D2621"/>
+  <circle cx="414" cy="264" r="7" fill="#F6B8B0"/>
+  <circle cx="462" cy="264" r="7" fill="#F6B8B0"/>
+  <rect x="46" y="42" width="176" height="34" rx="17" fill="#FFFFFF"/>
+  <text x="64" y="64" font-size="14" font-weight="600" fill="#8C5B2B">🌿 异宠森林丰容造景</text>
+</svg>

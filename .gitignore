@@ -1,0 +1,22 @@
+# OS & IDE
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Env files
+.env
+server/.env
+web/.env.local
+
+# Go backend
+server/bin/
+server/uploads/*
+!server/uploads/.gitkeep
+
+# Frontend
+web/node_modules/
+web/dist/
+web/.vite/
+*.tsbuildinfo
+*.log

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 420" fill="none">
+  <rect width="640" height="420" fill="#E9F5EE"/>
+  <circle cx="110" cy="90" r="36" fill="#FDE0A6"/>
+  <path d="M0 280 Q 180 230 340 270 T 640 250 L 640 420 L 0 420 Z" fill="#9FD0AC"/>
+  <path d="M0 320 Q 220 285 430 320 T 640 300 L 640 420 L 0 420 Z" fill="#77B186"/>
+  <ellipse cx="265" cy="288" rx="68" ry="38" fill="#E48F45"/>
+  <circle cx="204" cy="256" r="32" fill="#E48F45"/>
+  <ellipse cx="188" cy="222" rx="11" ry="22" transform="rotate(-15 188 222)" fill="#E48F45"/>
+  <ellipse cx="218" cy="222" rx="11" ry="22" transform="rotate(15 218 222)" fill="#E48F45"/>
+  <rect x="220" y="316" width="16" height="24" rx="8" fill="#FFFDF9"/>
+  <rect x="296" y="316" width="16" height="24" rx="8" fill="#FFFDF9"/>
+  <ellipse cx="445" cy="186" rx="34" ry="12" transform="rotate(-18 445 186)" fill="#F28C38"/>
+  <path d="M362 214c22-14 40-18 54-20" stroke="#F28C38" stroke-width="3" stroke-dasharray="6 6" stroke-linecap="round"/>
+  <rect x="424" y="42" width="174" height="36" rx="18" fill="#FFFFFF" opacity="0.92"/>
+  <text x="444" y="65" font-size="14" font-weight="600" fill="#467A55">📍 周末公园约遛局</text>
+</svg>

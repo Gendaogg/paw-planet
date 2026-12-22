@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 420" fill="none">
+  <rect width="640" height="420" fill="#FFF2ED"/>
+  <rect x="130" y="58" width="380" height="304" rx="28" fill="#FFFFFF" stroke="#F4D8CE" stroke-width="4"/>
+  <text x="172" y="114" font-size="22" font-weight="700" fill="#2D2621">新猫到家首周 Checklist</text>
+  <rect x="172" y="144" width="24" height="24" rx="7" fill="#6B9E78"/>
+  <path d="M178 156l4 4l8-8" stroke="#FFF" stroke-width="2.5" stroke-linecap="round"/>
+  <text x="210" y="162" font-size="16" fill="#4E443D">全屋封窗 + 隐藏电线与危险植物</text>
+  <rect x="172" y="194" width="24" height="24" rx="7" fill="#6B9E78"/>
+  <path d="M178 206l4 4l8-8" stroke="#FFF" stroke-width="2.5" stroke-linecap="round"/>
+  <text x="210" y="212" font-size="16" fill="#4E443D">大号开放式猫砂盆 + 原有过渡粮</text>
+  <rect x="172" y="244" width="24" height="24" rx="7" fill="#F28C38"/>
+  <path d="M178 256l4 4l8-8" stroke="#FFF" stroke-width="2.5" stroke-linecap="round"/>
+  <text x="210" y="262" font-size="16" fill="#4E443D">第一周暂不洗澡，给予安静躲避空间</text>
+  <rect x="172" y="294" width="166" height="34" rx="17" fill="#FFF2E3"/>
+  <text x="192" y="316" font-size="14" font-weight="600" fill="#D97222">✔ 已有最佳采纳回答</text>
+</svg>

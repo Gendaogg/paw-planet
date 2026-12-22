@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 420" fill="none">
+  <rect width="640" height="420" fill="#FFF5E6"/>
+  <polygon points="0,0 380,0 560,420 120,420" fill="#FFE6BF" opacity="0.7"/>
+  <circle cx="520" cy="88" r="46" fill="#FBD38D"/>
+  <rect x="64" y="295" width="512" height="72" rx="36" fill="#E8D8C3"/>
+  <ellipse cx="320" cy="296" rx="140" ry="62" fill="#F2AD63"/>
+  <circle cx="222" cy="264" r="48" fill="#F2AD63"/>
+  <path d="M184 236L190 202L216 224Z" fill="#F2AD63"/>
+  <path d="M254 236L248 202L224 224Z" fill="#F2AD63"/>
+  <path d="M204 268c5 4 11 4 16 0M228 268c5 4 11 4 16 0" stroke="#2D2621" stroke-width="3.5" stroke-linecap="round"/>
+  <path d="M448 292c34-6 58-28 52-52" stroke="#E09446" stroke-width="18" stroke-linecap="round"/>
+  <rect x="44" y="36" width="144" height="34" rx="17" fill="#FFFFFF" opacity="0.88"/>
+  <text x="64" y="58" font-size="15" font-weight="600" fill="#C96B1B">☀ 冬日晒太阳猫饼</text>
+</svg>
