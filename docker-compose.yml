@@ -1,43 +1,134 @@
+name: paw-planet
+
 services:
   mysql:
     image: mysql:8.0
     container_name: paw-planet-mysql
     restart: unless-stopped
-    ports:
-      - "3307:3306"
+    mem_limit: 512m
     environment:
-      MYSQL_ROOT_PASSWORD: paw_root_pass
-      MYSQL_DATABASE: paw_planet
-      MYSQL_USER: paw_user
-      MYSQL_PASSWORD: paw_pass
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-paw_root_pass}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-paw_planet}
+      MYSQL_USER: ${MYSQL_USER:-paw_user}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-paw_pass}
       TZ: Asia/Shanghai
     command:
       - --character-set-server=utf8mb4
       - --collation-server=utf8mb4_unicode_ci
       - --default-authentication-plugin=mysql_native_password
+      - --performance_schema=OFF
+      - --innodb_buffer_pool_size=128M
+      - --innodb_flush_log_at_trx_commit=2
+      - --max_connections=60
+      - --table_open_cache=256
+      - --tmp_table_size=16M
+      - --max_heap_table_size=16M
     volumes:
       - paw_mysql_data:/var/lib/mysql
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-ppaw_root_pass"]
-      interval: 5s
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 10s
       timeout: 5s
       retries: 20
+      start_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   redis:
     image: redis:7-alpine
     container_name: paw-planet-redis
     restart: unless-stopped
-    ports:
-      - "6380:6379"
-    command: ["redis-server", "--appendonly", "yes"]
+    mem_limit: 96m
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --maxmemory
+      - 64mb
+      - --maxmemory-policy
+      - allkeys-lru
     volumes:
       - paw_redis_data:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
+      interval: 10s
       timeout: 3s
       retries: 10
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  api:
+    build:
+      context: ./server
+      args:
+        GOPROXY: ${GOPROXY:-https://goproxy.cn,direct}
+    container_name: paw-planet-api
+    restart: unless-stopped
+    mem_limit: 128m
+    environment:
+      PORT: "8088"
+      APP_ENV: ${APP_ENV:-production}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8089}
+      MYSQL_DSN: "${MYSQL_USER:-paw_user}:${MYSQL_PASSWORD:-paw_pass}@tcp(mysql:3306)/${MYSQL_DATABASE:-paw_planet}?charset=utf8mb4&parseTime=True&loc=Local"
+      REDIS_ADDR: redis:6379
+      REDIS_PASSWORD: ""
+      JWT_SECRET: ${JWT_SECRET:-paw-planet-dev-secret-change-in-production}
+      UPLOAD_DIR: /app/uploads
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8089}
+      AI_API_BASE: ${AI_API_BASE:-}
+      AI_API_KEY: ${AI_API_KEY:-}
+      AI_MODEL: ${AI_MODEL:-gpt-4o-mini}
+    volumes:
+      - paw_uploads:/app/uploads
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8088/api/v1/health | grep -q '\"mysql\":\"ok\"'"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  web:
+    build:
+      context: ./web
+      args:
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmmirror.com}
+    container_name: paw-planet-web
+    restart: unless-stopped
+    mem_limit: 64m
+    ports:
+      - "127.0.0.1:${PAW_HOST_PORT:-8089}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/healthz >/dev/null"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
 volumes:
   paw_mysql_data:
   paw_redis_data:
+  paw_uploads:

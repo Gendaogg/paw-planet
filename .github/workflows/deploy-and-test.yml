@@ -1,0 +1,315 @@
+name: Deploy and API Regression Gate
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-paw-planet
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-and-test:
+    name: Deploy to Cloud Server & Run Webhook Regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: SSH Deploy and Rebuild Containers
+        uses: appleboy/ssh-action@v1.2.0
+        env:
+          DEPLOY_DIR: ${{ secrets.DEPLOY_DIR }}
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          port: ${{ secrets.DEPLOY_PORT || 22 }}
+          envs: DEPLOY_DIR
+          script_stop: true
+          command_timeout: 15m
+          script: |
+            set -euo pipefail
+            if [ -z "${DEPLOY_DIR:-}" ]; then
+              echo "::error::DEPLOY_DIR secret is empty"
+              exit 1
+            fi
+            cd "$DEPLOY_DIR"
+            git fetch origin main
+            git reset --hard origin/main
+            docker compose up -d --build
+            docker compose ps
+            docker image prune -f >/dev/null 2>&1 || true
+
+      - name: Wait for Health Check Ready
+        env:
+          TARGET_HEALTH_URL: ${{ secrets.TARGET_HEALTH_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "${TARGET_HEALTH_URL:-}" ]; then
+            echo "::error::TARGET_HEALTH_URL secret is empty"
+            exit 1
+          fi
+
+          TIMEOUT=60
+          INTERVAL=3
+          DEADLINE=$((SECONDS + TIMEOUT))
+          echo "Checking health endpoint: ${TARGET_HEALTH_URL} (timeout=${TIMEOUT}s)"
+
+          while [ "$SECONDS" -lt "$DEADLINE" ]; do
+            RESPONSE=$(curl -sS --max-time 5 -w "\n%{http_code}" "$TARGET_HEALTH_URL" || true)
+            HTTP_CODE=$(printf '%s\n' "$RESPONSE" | tail -n1)
+            BODY=$(printf '%s\n' "$RESPONSE" | sed '$d')
+
+            if [ "$HTTP_CODE" = "200" ]; then
+              if printf '%s' "$BODY" | python3 -c '
+          import json, sys
+          try:
+              data = json.load(sys.stdin)
+          except ValueError:
+              raise SystemExit(3)
+          if data.get("code") != 0:
+              raise SystemExit(1)
+          payload = data.get("data") or {}
+          if payload.get("mysql") != "ok":
+              raise SystemExit(2)
+          redis_status = payload.get("redis")
+          if redis_status != "ok":
+              print(f"::warning::Redis status is {redis_status}", file=sys.stderr)
+          ' 2>&1; then
+                echo "Health check passed (HTTP 200, code=0, mysql=ok): ${BODY}"
+                exit 0
+              fi
+              echo "HTTP 200 received but dependencies not ready yet: ${BODY}"
+            else
+              echo "Waiting for service... HTTP=${HTTP_CODE:-err}"
+            fi
+
+            sleep "$INTERVAL"
+          done
+
+          echo "::error::Health check timed out after ${TIMEOUT}s for ${TARGET_HEALTH_URL}"
+          exit 1
+
+      - name: Trigger Webhook Regression and Enforce Quality Gate
+        id: regression
+        env:
+          TEST_PLATFORM_URL: ${{ secrets.TEST_PLATFORM_URL }}
+          TEST_PROJECT_ID: ${{ secrets.TEST_PROJECT_ID }}
+          TEST_ENV_ID: ${{ secrets.TEST_ENV_ID }}
+          TEST_SUITE_IDS: ${{ secrets.TEST_SUITE_IDS }}
+          WEBHOOK_TOKEN: ${{ secrets.WEBHOOK_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+          import time
+          import urllib.error
+          import urllib.request
+          import xml.etree.ElementTree as ET
+
+          base_url = os.environ.get("TEST_PLATFORM_URL", "").strip().rstrip("/")
+          project_id = os.environ.get("TEST_PROJECT_ID", "").strip()
+          env_id_raw = os.environ.get("TEST_ENV_ID", "").strip()
+          suite_ids_raw = os.environ.get("TEST_SUITE_IDS", "").strip()
+          token = os.environ.get("WEBHOOK_TOKEN", "").strip()
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY", "")
+          report_path = "junit-report.xml"
+
+          def write_summary(lines):
+              if not summary_path:
+                  return
+              with open(summary_path, "a", encoding="utf-8") as f:
+                  f.write("\n".join(lines) + "\n")
+
+          missing = [k for k, v in [
+              ("TEST_PLATFORM_URL", base_url),
+              ("TEST_PROJECT_ID", project_id),
+              ("WEBHOOK_TOKEN", token),
+          ] if not v]
+          if missing:
+              print(f"::error::Missing required secrets: {', '.join(missing)}")
+              sys.exit(1)
+
+          payload = {}
+          if env_id_raw:
+              try:
+                  payload["env_id"] = int(env_id_raw)
+              except ValueError:
+                  print(f"::error::TEST_ENV_ID must be an integer, got: {env_id_raw!r}")
+                  sys.exit(1)
+
+          if suite_ids_raw:
+              try:
+                  if suite_ids_raw.startswith("["):
+                      parsed = json.loads(suite_ids_raw)
+                      if not isinstance(parsed, list):
+                          raise ValueError("not a JSON list")
+                      suite_ids = [int(x) for x in parsed]
+                  else:
+                      suite_ids = [int(x.strip()) for x in suite_ids_raw.split(",") if x.strip()]
+                  if suite_ids:
+                      payload["suite_ids"] = suite_ids
+              except Exception as exc:
+                  print(f"::error::TEST_SUITE_IDS must be comma-separated ints or JSON array, got {suite_ids_raw!r}: {exc}")
+                  sys.exit(1)
+
+          def http_request(method, url, body=None, accept="application/json", timeout=30):
+              headers = {
+                  "X-Webhook-Token": token,
+                  "Accept": accept,
+                  "User-Agent": "paw-planet-ci/1.0",
+              }
+              data = None
+              if body is not None:
+                  headers["Content-Type"] = "application/json"
+                  data = json.dumps(body).encode("utf-8")
+              req = urllib.request.Request(url, data=data, headers=headers, method=method)
+              try:
+                  with urllib.request.urlopen(req, timeout=timeout) as resp:
+                      return resp.status, resp.read()
+              except urllib.error.HTTPError as e:
+                  return e.code, e.read()
+
+          # 1. Trigger regression task
+          trigger_url = f"{base_url}/api/webhook/trigger/{project_id}"
+          print(f"Triggering regression: POST {trigger_url} payload={json.dumps(payload)}")
+          status_code, raw = http_request("POST", trigger_url, body=payload, timeout=30)
+          body_text = raw.decode("utf-8", errors="replace")
+          if status_code not in (200, 201, 202):
+              write_summary([
+                  "## API 回归质量门禁",
+                  "",
+                  f"- **结果**：❌ 触发失败（HTTP `{status_code}`）",
+                  f"- **响应**：`{body_text[:500]}`",
+              ])
+              print(f"::error::Webhook trigger failed with HTTP {status_code}: {body_text}")
+              sys.exit(1)
+
+          trigger_data = json.loads(body_text)
+          task_id = trigger_data.get("task_id") or trigger_data.get("id")
+          if not task_id:
+              print(f"::error::Trigger response missing task_id: {body_text}")
+              sys.exit(1)
+          print(f"Triggered task_id={task_id} status={trigger_data.get('status')} total_count={trigger_data.get('total_count')}")
+
+          # 2. Poll task status every 3s (timeout 300s)
+          poll_url = f"{base_url}/api/webhook/tasks/{task_id}"
+          deadline = time.monotonic() + 300
+          task_data = None
+          final_status = None
+
+          while time.monotonic() < deadline:
+              try:
+                  code, raw = http_request("GET", poll_url, timeout=15)
+                  if code != 200:
+                      print(f"Poll warning: HTTP {code}: {raw.decode('utf-8', errors='replace')[:300]}")
+                  else:
+                      task_data = json.loads(raw.decode("utf-8"))
+                      final_status = str(task_data.get("status", "")).lower()
+                      print(
+                          f"Task #{task_id}: status={final_status} "
+                          f"passed={task_data.get('passed_count')} "
+                          f"failed={task_data.get('failed_count')} "
+                          f"total={task_data.get('total_count')}"
+                      )
+                      if final_status in ("completed", "failed"):
+                          break
+              except Exception as exc:
+                  print(f"Poll transient error: {exc}")
+              time.sleep(3)
+          else:
+              write_summary([
+                  "## API 回归质量门禁",
+                  "",
+                  f"- **Task ID**：`{task_id}`",
+                  "- **结果**：❌ 轮询超时（超过 300 秒未完成）",
+              ])
+              print(f"::error::Polling task #{task_id} timed out after 300s")
+              sys.exit(1)
+
+          # 3. Export JUnit XML report
+          junit_url = f"{base_url}/api/webhook/tasks/{task_id}/junit.xml"
+          junit_ok = False
+          failed_cases = []
+          jcode, jraw = http_request("GET", junit_url, accept="application/xml", timeout=30)
+          if jcode == 200 and jraw:
+              with open(report_path, "wb") as f:
+                  f.write(jraw)
+              junit_ok = True
+              print(f"Saved JUnit XML report to {report_path} ({len(jraw)} bytes)")
+              try:
+                  root = ET.fromstring(jraw)
+                  for tc in root.iter("testcase"):
+                      failure = tc.find("failure")
+                      error = tc.find("error")
+                      if failure is not None or error is not None:
+                          node = failure if failure is not None else error
+                          cls = tc.attrib.get("classname", "")
+                          name = tc.attrib.get("name", "")
+                          msg = (node.attrib.get("message") or "").replace("\n", " ").strip()
+                          failed_cases.append((cls, name, msg[:200]))
+              except ET.ParseError as exc:
+                  print(f"::warning::Failed to parse JUnit XML for summary: {exc}")
+          else:
+              print(f"::warning::Failed to download JUnit XML (HTTP {jcode})")
+
+          total = task_data.get("total_count", 0) or 0
+          passed = task_data.get("passed_count", 0) or 0
+          failed = task_data.get("failed_count", 0) or 0
+          duration_ms = task_data.get("duration_ms", 0) or 0
+          gate_passed = (final_status == "completed") and (failed == 0)
+
+          summary_lines = [
+              "## API 回归质量门禁报告",
+              "",
+              "| 指标 | 值 |",
+              "| --- | --- |",
+              f"| 门禁状态 | {'✅ 通过' if gate_passed else '❌ 阻断'} |",
+              f"| Task ID | `{task_id}` |",
+              f"| 任务状态 | `{final_status}` |",
+              f"| 总用例数 | `{total}` |",
+              f"| 通过数 | `{passed}` |",
+              f"| 失败数 | `{failed}` |",
+              f"| 耗时 | `{duration_ms} ms` |",
+              f"| JUnit 报告 | {'已归档为 Artifact (`junit-report.xml`)' if junit_ok else '下载失败'} |",
+          ]
+
+          if failed_cases:
+              summary_lines.extend([
+                  "",
+                  f"### 失败用例（共 {len(failed_cases)} 条）",
+                  "",
+                  "| 接口 | 用例 | 失败原因 |",
+                  "| --- | --- | --- |",
+              ])
+              for cls, name, msg in failed_cases[:30]:
+                  safe_cls = cls.replace("|", "\\|")
+                  safe_name = name.replace("|", "\\|")
+                  safe_msg = msg.replace("|", "\\|")
+                  summary_lines.append(f"| `{safe_cls}` | {safe_name} | {safe_msg} |")
+              if len(failed_cases) > 30:
+                  summary_lines.append(f"| ... | 其余 {len(failed_cases) - 30} 条请下载 Artifact 查看 | - |")
+
+          write_summary(summary_lines)
+
+          if not gate_passed:
+              print(f"::error::API regression gate blocked: status={final_status}, failed_count={failed}")
+              sys.exit(1)
+
+          print(f"API regression gate passed! task_id={task_id} total={total} passed={passed} duration_ms={duration_ms}")
+          PY
+
+      - name: Upload JUnit XML Report Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: junit-report-${{ github.run_number }}
+          path: junit-report.xml
+          if-no-files-found: warn
+          retention-days: 30

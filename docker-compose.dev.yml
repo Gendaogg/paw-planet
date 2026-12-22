@@ -1,0 +1,9 @@
+# 本地开发叠加文件（宿主机直接跑 go run ./cmd/server 和 npm run dev 时使用）
+# 启动命令：docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d mysql redis
+services:
+  mysql:
+    ports:
+      - "127.0.0.1:3307:3306"
+  redis:
+    ports:
+      - "127.0.0.1:6380:6379"
